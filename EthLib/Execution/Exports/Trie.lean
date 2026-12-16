@@ -99,6 +99,13 @@ def verifyProofExport (root : ByteArray) (secured : UInt8) (key proof : ByteArra
   | some value => return value
   | none => return .empty
 
+/-- The longest unsecured key that the witness exports accept, in bytes.
+
+Every Ethereum trie key is shorter: a 32-byte Keccak-256 hash or an RLP-encoded index.
+
+The bound keeps the native recursion of a witness walk at most 129 levels deep. -/
+def maxUnsecuredWitnessKey : Nat := 64
+
 /-- The value of `key` in the trie of `root`, as witness nodes show. -/
 @[export eth_trie_witness_get]
 def witnessGetExport (root : ByteArray) (secured : UInt8) (key nodes : ByteArray) :
@@ -107,6 +114,10 @@ def witnessGetExport (root : ByteArray) (secured : UInt8) (key nodes : ByteArray
     UnreadArgument.mk s!"bad root size: {size}, expected 32")
   let .ok nodes := (← readList nodes "nodes").mapM Item.toByteString
     | rejectArgument none "a node of the witness is not a byte string"
+  -- A secured trie hashes each key, so only an unsecured key can make a deep path.
+  if secured == 0 && key.size > maxUnsecuredWitnessKey then
+    rejectArgument none
+      s!"an unsecured key has {key.size} bytes, more than {maxUnsecuredWitnessKey}"
   match ← toResult "proof does not verify"
       (witnessGet Cryptography.Hash.Keccak.keccak256 root (secured != 0) nodes key) with
   | some value => return value
@@ -122,6 +133,11 @@ def witnessUpdateExport (root : ByteArray) (secured : UInt8) (writes nodes : Byt
     | rejectArgument none "a write is not a list of a key and a value"
   let .ok nodes := (← readList nodes "nodes").mapM Item.toByteString
     | rejectArgument none "a node of the witness is not a byte string"
+  -- A secured trie hashes each key, so only an unsecured key can make a deep path.
+  if secured == 0 then
+    if let some (key, _) := writes.find? (·.1.size > maxUnsecuredWitnessKey) then
+      rejectArgument none
+        s!"an unsecured key has {key.size} bytes, more than {maxUnsecuredWitnessKey}"
   let updated ← toResult "proof does not verify"
     (witnessUpdate Cryptography.Hash.Keccak.keccak256 root (secured != 0) nodes writes)
   return ⟨updated.toArray⟩

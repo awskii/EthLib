@@ -32,7 +32,7 @@ def witness_get(
 ) -> bytes | None:
     """The value of a key under a root, as a set of witness nodes shows."""
     # The witness lists the RLP encodings of nodes in any order.
-    # On a Mac, reads of an unsecured path ran at 4,096 and 16,384 branch levels.
+    # An unsecured key of more than 64 bytes raises TrieError with code 0.
     return _native.trie_witness_get(root, secured, key, rlp.encode(list(nodes)))
 
 
@@ -44,9 +44,7 @@ def witness_update(
 ) -> bytes:
     """The root after writes to a trie, as a set of witness nodes shows."""
     # An empty value removes a key, and the nodes may occur in any order.
-    # The update recurses on the native stack once per branch or extension of each path.
-    # A secured path has at most 64 nibbles.
-    # On a Mac, an update of an unsecured path ran at 4,096 branch levels and aborted at 16,384.
+    # An unsecured key of more than 64 bytes raises TrieError with code 0.
     return _native.trie_witness_update(
         root,
         secured,

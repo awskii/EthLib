@@ -16,6 +16,7 @@ Not yet released.
   `witness_update` returns the root after a list of writes, where the last write to each key wins and an empty value deletes it.
   Both raise `TrieError` with the code of the specific `ProofError` constructor if the witness check fails.
   `witness_update` raises `TrieError.rlp` (2) when a new node does not encode, as `trie.root` does.
+  Both reject an unsecured key of more than 64 bytes with code 0; no Ethereum trie key is that long.
   For example, a bad compact path gives `hexPrefix` (104), while a node of the wrong shape gives `invalidNode` (105).
 
 - In Lean, `witnessGet_sound` and `witnessGet_complete` (new, `Execution/Proofs/Trie/Witness.lean`) relate a read from a witness to the value at the key's path.

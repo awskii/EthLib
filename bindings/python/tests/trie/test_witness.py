@@ -316,22 +316,18 @@ def test_reference_drops_empty_values_like_root(pairs: dict[bytes, bytes]) -> No
     assert before.after([]).root == expected
 
 
-# With the per-nibble rebuild and the list lookup, one call on these inputs took 2.4 to 9.8 s.
+# With the list lookup, 2,000 writes against a whole-trie witness of 26,842 nodes took 20.4 s.
 FAST_SECONDS = 2.0
 
 
 @pytest.fixture(params=[False, True], ids=["ascending", "descending"])
 def long_key(request: pytest.FixtureRequest) -> bytes:
     block = bytes(range(256))
-    return (block[::-1] if request.param else block) * 32
+    return (block[::-1] if request.param else block)[:64]
 
 
-def _check_fast_update(root: bytes, writes: Batch, nodes: list[bytes], expected: bytes) -> None:
-    start = perf_counter()
-    actual = trie.witness_update(root, writes, nodes, secured=False)
-    elapsed = perf_counter() - start
-    assert actual.hex() == expected.hex()
-    assert elapsed < FAST_SECONDS, f"witness_update took {elapsed:.3f} s"
+def _check_update(root: bytes, writes: Batch, nodes: list[bytes], expected: bytes) -> None:
+    assert trie.witness_update(root, writes, nodes, secured=False) == expected
 
 
 def test_updates_800_keys_with_all_nodes() -> None:
@@ -340,64 +336,74 @@ def test_updates_800_keys_with_all_nodes() -> None:
     assert len(pairs) == 8000
     before = Trie(pairs)
     writes = [(key, rng.randbytes(32)) for key in rng.sample(list(pairs), 800)]
-    _check_fast_update(before.root, writes, sorted(before.nodes()), before.after(writes).root)
+    nodes = sorted(before.nodes())
+    start = perf_counter()
+    actual = trie.witness_update(before.root, writes, nodes, secured=False)
+    elapsed = perf_counter() - start
+    assert actual == before.after(writes).root
+    assert elapsed < FAST_SECONDS, f"witness_update took {elapsed:.3f} s"
 
 
 def _branch_chain(value: bytes) -> tuple[bytes, list[bytes]]:
     nodes = [rlp.encode([b"\x20", value])]
-    for level in reversed(range(4096)):
+    for level in reversed(range(128)):
         sibling = [b"\x20" if level % 2 else b"\x30", b"\x01"]
         nodes.append(rlp.encode([sibling, *([b""] * 14), keccak256(nodes[-1]), b""]))
     return keccak256(nodes[-1]), nodes
 
 
-def test_reads_4096_branch_levels() -> None:
-    key = b"\xff" * 2048
-    value = b"v" * 32
-    root, nodes = _branch_chain(value)
-    start = perf_counter()
-    actual = trie.witness_get(root, key, nodes, secured=False)
-    elapsed = perf_counter() - start
-    assert actual == value
-    assert elapsed < FAST_SECONDS, f"witness_get took {elapsed:.3f} s"
-
-
-def test_updates_4096_branch_levels() -> None:
-    key = b"\xff" * 2048
+def test_reads_and_updates_128_branch_levels() -> None:
+    key = b"\xff" * 64
     root, nodes = _branch_chain(b"v" * 32)
-    replacement = b"w" * 32
-    expected, _ = _branch_chain(replacement)
-    _check_fast_update(root, [(key, replacement)], nodes, expected)
+    assert trie.witness_get(root, key, nodes, secured=False) == b"v" * 32
+    expected, _ = _branch_chain(b"w" * 32)
+    _check_update(root, [(key, b"w" * 32)], nodes, expected)
 
 
-def test_inserts_8kib_key_at_empty_root(long_key: bytes) -> None:
-    writes = [(long_key, long_key[-39:])]
-    _check_fast_update(trie.root([]), writes, [], trie.root(writes))
-
-
-def test_deletes_absent_8kib_key_at_empty_root(long_key: bytes) -> None:
+@pytest.mark.parametrize("update", [False, True], ids=["get", "update"])
+def test_rejects_unsecured_keys_over_64_bytes(update: bool) -> None:
     empty = trie.root([])
-    _check_fast_update(empty, [(long_key, b"")], [], empty)
+    key = b"\x01" * 65
+    with raises(TrieError, "an unsecured key has 65 bytes, more than 64") as error:
+        if update:
+            trie.witness_update(empty, [(key, b"v")], [])
+        else:
+            trie.witness_get(empty, key, [])
+    assert error.value.code == 0
+    assert trie.witness_get(empty, key, [], secured=True) is None
+    assert trie.witness_update(empty, [(key, b"v")], [], secured=True) == trie.root(
+        [(key, b"v")], secured=True
+    )
+
+
+def test_inserts_64_byte_key_at_empty_root(long_key: bytes) -> None:
+    writes = [(long_key, long_key[-39:])]
+    _check_update(trie.root([]), writes, [], trie.root(writes))
+
+
+def test_deletes_absent_64_byte_key_at_empty_root(long_key: bytes) -> None:
+    empty = trie.root([])
+    _check_update(empty, [(long_key, b"")], [], empty)
 
 
 def _long_leaf(key: bytes) -> Trie:
     return Trie({key: key[:40], b"short": key[-48:]})
 
 
-def test_changes_8kib_leaf_with_proof(long_key: bytes) -> None:
+def test_changes_64_byte_leaf_with_proof(long_key: bytes) -> None:
     before = _long_leaf(long_key)
     writes = [(long_key, long_key[5:10])]
-    _check_fast_update(before.root, writes, before.proof(long_key), before.after(writes).root)
+    _check_update(before.root, writes, before.proof(long_key), before.after(writes).root)
 
 
-def test_deletes_8kib_leaf_with_collapse_sibling(long_key: bytes) -> None:
+def test_deletes_64_byte_leaf_with_collapse_sibling(long_key: bytes) -> None:
     before = _long_leaf(long_key)
     writes = [(long_key, b"")]
     after = before.after(writes)
     paths = before.proof_nodes([long_key])
     siblings = before.collapse_siblings(after) - paths
     assert siblings == {before.proof(b"short")[-1]}
-    _check_fast_update(before.root, writes, sorted(paths | siblings), after.root)
+    _check_update(before.root, writes, sorted(paths | siblings), after.root)
 
 
 def _long_extension(key: bytes) -> Trie:
@@ -405,13 +411,13 @@ def _long_extension(key: bytes) -> Trie:
     return Trie({key: key[-40:], sibling: key[:48]})
 
 
-def test_changes_value_below_8kib_extension_with_proof(long_key: bytes) -> None:
+def test_changes_value_below_64_byte_extension_with_proof(long_key: bytes) -> None:
     before = _long_extension(long_key)
     writes = [(long_key, long_key[-7:])]
-    _check_fast_update(before.root, writes, before.proof(long_key), before.after(writes).root)
+    _check_update(before.root, writes, before.proof(long_key), before.after(writes).root)
 
 
-def test_pin_reads_8kib_key_from_only_its_proof(long_key: bytes) -> None:
+def test_pin_reads_64_byte_key_from_only_its_proof(long_key: bytes) -> None:
     for before in (_long_leaf(long_key), _long_extension(long_key)):
         proof = before.proof(long_key)
         assert set(proof) < before.nodes()

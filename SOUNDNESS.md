@@ -3411,11 +3411,10 @@ If two encodings have the same hash, the index keeps the first one in `readSet`.
 For the empty trie root, `readSet` puts `0x80` first, so the witness can omit it.
 
 The read and update walks recurse once per node along a path, each branch and each extension.
-A secured path has at most 64 nibbles.
-An unsecured path can have enough levels to exhaust the native stack during an update.
-On a Mac, an update ran at 4,096 branch levels and aborted at 16,384.
-The read succeeded at both depths.
-The depth at which the stack runs out depends on the platform and the stack size.
+A secured path has 64 nibbles.
+The exports reject an unsecured key of more than 64 bytes (`maxUnsecuredWitnessKey`), so a walk is at most 129 levels deep.
+Every Ethereum trie key is shorter: a 32-byte Keccak-256 hash or an RLP-encoded index.
+Without the bound, an unsecured update on a Mac ran at 4,096 branch levels and aborted on the native stack at 16,384.
 
 The two walks use `decodeNode` on the nodes they reach and do not check slots they do not visit.
 For example, the decoder accepts a leaf at the wrong depth in a secured trie or a child too large to embed.
@@ -3454,7 +3453,7 @@ For a trie built by `trie.root` and read with the same `secured` flag, `None` me
 The trie holds no empty value by `size_ne_zero_of_mem_setPairs`.
 
 Both functions raise `TrieError` on a witness error.
-A root of the wrong length has code 0.
+A root of the wrong length, or an unsecured key of more than 64 bytes, has code 0.
 The code of a proof error identifies the `ProofError` constructor, even when the error comes from decoding RLP.
 For example, truncated node data gives `rlp` (103) and a bad compact path gives `hexPrefix` (104).
 An update whose new node does not encode raises `TrieError.rlp` (2), as `trie.root` does for that node.
