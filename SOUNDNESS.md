@@ -3419,6 +3419,8 @@ Without the bound, an unsecured update on a Mac ran at 4,096 branch levels and a
 The two walks use `decodeNode` on the nodes they reach and do not check slots they do not visit.
 For example, the decoder accepts a leaf at the wrong depth in a secured trie or a child too large to embed.
 It can also accept a branch with only one entry or an extension whose child is a leaf.
+The incremental trie of the execution specifications ([`incremental_mpt.py`](https://github.com/ethereum/execution-specs/blob/5e54e00e48f36ae492a696b8b58fb7e061ffbd72/src/ethereum/incremental_mpt.py), branch `projects/zkevm`) rejects such nodes on the paths it reads.
+No state root of a real state commits to one, so the two differ only for a parent state built by hand.
 The five witness theorems assume a trie with distinct keys for which `root` returns the supplied root.
 They hold for any hash and use the secured flag of that trie.
 

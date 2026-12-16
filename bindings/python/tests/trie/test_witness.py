@@ -316,7 +316,8 @@ def test_reference_drops_empty_values_like_root(pairs: dict[bytes, bytes]) -> No
     assert before.after([]).root == expected
 
 
-# With the list lookup, 2,000 writes against a whole-trie witness of 26,842 nodes took 20.4 s.
+# The 800-write update takes 0.17 to 0.32 s on an M-series Mac.
+# A per-node scan of the witness took 20.4 s there for 2,000 writes and 26,842 nodes.
 FAST_SECONDS = 2.0
 
 
